@@ -1,20 +1,3 @@
-"""
-E-Health Insurance Management System
-Based on the project presentation:
-- Tkinter desktop GUI
-- SQLite database (Customers, Health_Profile, Policies, Renewals)
-- Risk-based premium calculation
-- Policy issue/search/update/renew
-- Excel report export
-
-Demo login:
-    Username: admin
-    Password: admin123
-
-Run:
-    pip install -r requirements.txt
-    python main.py
-"""
 
 import sqlite3
 import tkinter as tk
@@ -44,7 +27,7 @@ def calculate_premium(age, bmi, smoker, diabetes, blood_pressure):
     )
     if not eligible:
         return risk, None, False
-    # Premium is a simple project demonstration formula, not a real insurer quote.
+   
     premium = BASE_PREMIUM * (1 + loading)
     if age >= 45:
         premium += 500
@@ -496,7 +479,6 @@ class HealthInsuranceApp:
 
         workbook.save(path)
         messagebox.showinfo("Export complete", f"Excel report saved to:\n{path}")
-
 
 if __name__ == "__main__":
     root = tk.Tk()
