@@ -18,8 +18,8 @@ It also provides Excel export functionality for maintaining and analyzing custom
 
 ## ✨ Key Features
 
-- **Admin Authentication:** Secure login interface for administrator access.
-- **Customer Management:** Register and maintain customer information.
+- **Admin Authentication:** Login interface for administrator access.
+- - **Customer Management:** Register and maintain customer information.
 - **Health Profile Management:** Store customer health-related details.
 - **Risk Assessment:** Classify customers based on predefined health risk rules.
 - **Premium Calculation:** Calculate sample insurance premiums based on risk classification.
