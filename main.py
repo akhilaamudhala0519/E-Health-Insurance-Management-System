@@ -1,5 +1,6 @@
 
 import sqlite3
+import re
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from datetime import date, timedelta
@@ -285,8 +286,21 @@ class HealthInsuranceApp:
             name = self.fields["name"].get().strip()
             age = int(self.fields["age"].get())
             bmi = float(self.fields["bmi"].get())
-            if not name or age <= 0 or bmi <= 0:
-                raise ValueError("Enter a name, a positive age, and a positive BMI.")
+            if not name:
+                raise ValueError("Full name is required.")
+            if not 1 <= age <= 120:
+                raise ValueError("Age must be between 1 and 120.")
+            if not 10 <= bmi <= 80:
+                raise ValueError("BMI must be between 10 and 80.")
+
+            gender = self.fields["gender"].get().strip()
+            phone = self.fields["phone"].get().strip()
+            email = self.fields["email"].get().strip()
+            address = self.fields["address"].get().strip()
+            if phone and not re.fullmatch(r"[0-9+()\-\s]{7,20}", phone):
+                raise ValueError("Enter a valid phone number (7–20 characters).")
+            if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+                raise ValueError("Enter a valid email address.")
             risk, premium, eligible = calculate_premium(
                 age, bmi, self.smoker.get(), self.diabetes.get(), self.bp.get())
             if not eligible:
@@ -296,9 +310,7 @@ class HealthInsuranceApp:
                     "(age > 65 or BMI > 35). Customer was not registered.")
                 return
             customer = (
-                name, age, self.fields["gender"].get().strip(),
-                self.fields["phone"].get().strip(), self.fields["email"].get().strip(),
-                self.fields["address"].get().strip()
+                name, age, gender, phone, email, address
             )
             health = (bmi, int(self.smoker.get()), int(self.diabetes.get()),
                       int(self.bp.get()), risk)
@@ -361,22 +373,34 @@ class HealthInsuranceApp:
         if not selected:
             messagebox.showwarning("Select customer", "Register or select a customer first.")
             return
-        customer_id = self.customer_map[selected]
-        details = self.db.customer_details(customer_id)
-        age, bmi, smoker, diabetes, bp = details[2], details[7], bool(details[8]), bool(details[9]), bool(details[10])
-        risk, premium, eligible = calculate_premium(age, bmi, smoker, diabetes, bp)
-        if not eligible:
-            messagebox.showerror("Not eligible", "This customer is not eligible for a policy.")
-            return
+
         try:
-            policy_id = self.db.issue_policy(
-                customer_id, self.policy_type.get(), premium, years=1)
+            customer_id = self.customer_map[selected]
+            details = self.db.customer_details(customer_id)
+            if not details:
+                messagebox.showerror("Customer not found", "The selected customer could not be found.")
+                self.refresh_customer_choices()
+                return
+
+            age, bmi = details[2], details[7]
+            smoker, diabetes, bp = bool(details[8]), bool(details[9]), bool(details[10])
+            risk, premium, eligible = calculate_premium(age, bmi, smoker, diabetes, bp)
+            if not eligible:
+                messagebox.showerror("Not eligible", "This customer is not eligible for a policy.")
+                return
+
+            policy_type = self.policy_type.get()
+            if not policy_type:
+                messagebox.showwarning("Select policy type", "Please select a policy type.")
+                return
+
+            policy_id = self.db.issue_policy(customer_id, policy_type, premium, years=1)
             messagebox.showinfo(
                 "Policy Issued",
                 f"Policy ID: {policy_id}\nRisk: {risk}\nAnnual premium: ₹{premium:,.2f}")
             self.refresh_policies()
-        except sqlite3.Error as exc:
-            messagebox.showerror("Database error", str(exc))
+        except (KeyError, sqlite3.Error, ValueError) as exc:
+            messagebox.showerror("Policy issue failed", str(exc))
 
     def renew_selected(self):
         selected = self.policy_tree.selection()
@@ -437,48 +461,55 @@ class HealthInsuranceApp:
         if not path:
             return
 
-        workbook = Workbook()
-        customers_sheet = workbook.active
-        customers_sheet.title = "Customers"
-        customers_sheet.append([
-            "Customer ID", "Name", "Age", "Gender", "Phone", "Email",
-            "Address", "BMI", "Smoker", "Diabetes", "Blood Pressure", "Risk"
-        ])
-        customer_rows = self.db.conn.execute("""
-            SELECT c.customer_id, c.full_name, c.age, c.gender, c.phone,
-                   c.email, c.address, h.bmi, h.smoker, h.diabetes,
-                   h.blood_pressure, h.risk_level
-            FROM Customers c JOIN Health_Profile h ON c.customer_id=h.customer_id
-        """).fetchall()
-        for row in customer_rows:
-            customers_sheet.append(row)
+        try:
+            workbook = Workbook()
+            customers_sheet = workbook.active
+            customers_sheet.title = "Customers"
+            customers_sheet.append([
+                "Customer ID", "Name", "Age", "Gender", "Phone", "Email",
+                "Address", "BMI", "Smoker", "Diabetes", "Blood Pressure", "Risk"
+            ])
+            customer_rows = self.db.conn.execute("""
+                SELECT c.customer_id, c.full_name, c.age, c.gender, c.phone,
+                       c.email, c.address, h.bmi, h.smoker, h.diabetes,
+                       h.blood_pressure, h.risk_level
+                FROM Customers c JOIN Health_Profile h ON c.customer_id=h.customer_id
+            """).fetchall()
+            for row in customer_rows:
+                customers_sheet.append(row)
 
-        policies_sheet = workbook.create_sheet("Policies")
-        policies_sheet.append([
-            "Policy ID", "Customer", "Type", "Premium", "Start Date", "End Date", "Status"
-        ])
-        for row in self.db.list_policies():
-            policies_sheet.append(row)
+            policies_sheet = workbook.create_sheet("Policies")
+            policies_sheet.append([
+                "Policy ID", "Customer", "Type", "Premium", "Start Date", "End Date", "Status"
+            ])
+            for row in self.db.list_policies():
+                policies_sheet.append(row)
 
-        renewals_sheet = workbook.create_sheet("Renewals")
-        renewals_sheet.append(["Renewal ID", "Policy ID", "Renewal Date", "New End Date", "Amount"])
-        for row in self.db.conn.execute("""
-            SELECT renewal_id, policy_id, renewal_date, new_end_date, amount FROM Renewals
-        """).fetchall():
-            renewals_sheet.append(row)
+            renewals_sheet = workbook.create_sheet("Renewals")
+            renewals_sheet.append([
+                "Renewal ID", "Policy ID", "Renewal Date", "New End Date", "Amount"
+            ])
+            for row in self.db.conn.execute("""
+                SELECT renewal_id, policy_id, renewal_date, new_end_date, amount FROM Renewals
+            """).fetchall():
+                renewals_sheet.append(row)
 
-        for sheet in workbook.worksheets:
-            sheet.freeze_panes = "A2"
-            sheet.auto_filter.ref = sheet.dimensions
-            for cell in sheet[1]:
-                cell.font = Font(bold=True, color="FFFFFF")
-                cell.fill = PatternFill("solid", fgColor="24476B")
-            for column_cells in sheet.columns:
-                max_length = max(len(str(cell.value or "")) for cell in column_cells)
-                sheet.column_dimensions[column_cells[0].column_letter].width = min(max_length + 3, 35)
+            for sheet in workbook.worksheets:
+                sheet.freeze_panes = "A2"
+                sheet.auto_filter.ref = sheet.dimensions
+                for cell in sheet[1]:
+                    cell.font = Font(bold=True, color="FFFFFF")
+                    cell.fill = PatternFill("solid", fgColor="24476B")
+                for column_cells in sheet.columns:
+                    max_length = max(len(str(cell.value or "")) for cell in column_cells)
+                    sheet.column_dimensions[
+                        column_cells[0].column_letter
+                    ].width = min(max_length + 3, 35)
 
-        workbook.save(path)
-        messagebox.showinfo("Export complete", f"Excel report saved to:\n{path}")
+            workbook.save(path)
+            messagebox.showinfo("Export complete", f"Excel report saved to:\n{path}")
+        except (OSError, sqlite3.Error, PermissionError) as exc:
+            messagebox.showerror("Export failed", f"Could not save the Excel report:\n{exc}")
 
 if __name__ == "__main__":
     root = tk.Tk()
